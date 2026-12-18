@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MC 指令库 · 全平台命令速查</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app" v-cloak>
+  <div class="bg-pixels" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-cube"><span></span></div>
+      <div class="brand-text">
+        <h1>MC 指令库</h1>
+        <p>Commands · Datapacks · Cross-edition</p>
+      </div>
+    </div>
+    <div class="topsearch">
+      <input v-model="q" @keyup.enter="setTab('lib')" placeholder="搜索指令、说明、分类… 例如 /give、火焰蔓延、stopwatch" />
+      <button class="btn-go" @click="setTab('lib')">查 找</button>
+      <button v-if="q" class="btn-clear" @click="q=''">×</button>
+    </div>
+    <div class="stats">
+      <div><b>{{ platformSet.length }}</b><span>当前平台指令</span></div>
+      <div><b>{{ tree.length }}</b><span>分类来源</span></div>
+      <div><b>{{ D.snippets.length }}</b><span>脚本</span></div>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button v-for="t in tabs" :key="t.id" :class="['tab',{on:tab===t.id}]" @click="setTab(t.id)">{{ t.icon }} {{ t.name }}</button>
+    <div class="tab-right">
+      <span class="edit-badge">Java 1.21.11 + 基岩 / 网易 · {{ D.sources.length }} 份文档 + 跨平台整理</span>
+    </div>
+  </nav>
+
+  <!-- ============ 指令库 ============ -->
+  <section v-if="tab==='lib'" class="layout">
+    <aside class="sidebar">
+      <div class="side-head">
+        <span>分类导航</span>
+        <button class="mini" @click="cat='all'">重置</button>
+      </div>
+      <div class="filters">
+        <label>平台视图</label>
+        <div class="seg">
+          <button v-for="p in platformOpts" :key="p.id" :class="{on:platform===p.id}" @click="platform=p.id">{{ p.name }}</button>
+        </div>
+        <div class="seg-hint">{{ platform==='all' ? '全部平台' : curPlatform.name }} · 下列筛选与分类树已同步收窄
+          <button v-if="platform!=='all'" class="seg-reset" @click="platform='all'">切回全部</button>
+        </div>
+        <label>版本 <span class="lbl-tag">随平台</span></label>
+        <select v-model="version"><option v-for="v in versionOpts" :value="v.id">{{ v.name }} · {{ v.count }}</option></select>
+        <label>命令族 <span class="lbl-tag">随平台</span></label>
+        <select v-model="family">
+          <option value="all">全部命令族（{{ familyOpts.length }}）</option>
+          <option v-for="f in familyOpts" :value="f.name">{{ f.name }} · {{ f.count }}</option>
+        </select>
+        <label>版本特有特性 <span class="lbl-tag">随平台</span></label>
+        <select v-model="vfeat">
+          <option value="all">全部特性（{{ featFlat.length }}）</option>
+          <optgroup v-for="r in featOpts" :key="r.id" :label="r.name">
+            <option v-for="f in r.features" :value="f.id">{{ f.icon }} {{ f.name }} · {{ f.count }}</option>
+          </optgroup>
+        </select>
+        <label>排列方式 · 同类放一起</label>
+        <select v-model="groupBy">
+          <option value="family">按命令族分组（/tp、/give…）</option>
+          <option value="vfeat">按版本特有特性分组 ✧</option>
+          <option value="era">按游戏版本分组（1.21.11 / 1.20.5…）</option>
+          <option value="platform">按游戏平台分组（Java / 基岩 / 网易）</option>
+          <option value="cat">按分类分组</option>
+          <option value="source">按来源文档分组</option>
+          <option value="none">不分组（文档顺序）</option>
+        </select>
+        <select v-if="groupBy!=='none'" v-model="groupOrder">
+          <option value="name">组按名称排（找 /tp 快）</option>
+          <option value="count">组按条数排（多的在前）</option>
+        </select>
+        <label class="chk"><input type="checkbox" v-model="onlyFav"> 只看收藏 ({{ favorites.length }})</label>
+        <label class="chk"><input type="checkbox" v-model="riskOnly"> 只看风险/注意项</label>
+      </div>
+      <div class="tree">
+        <template v-for="g in tree" :key="g.id">
+          <div class="tree-group" @click="toggleGroup(g.id)">
+            <span class="chev">{{ openGroups[g.id] ? '▾' : '▸' }}</span>
+            <span class="gi">{{ S.groupIcons[g.name] || '▣' }}</span>
+            <b>{{ g.name }}</b>
+            <em>{{ countOf(g.root.id) }}</em>
+          </div>
+          <div v-if="openGroups[g.id]" class="tree-children">
+            <div v-for="c in g.children" :key="c.id">
+              <div :class="['tree-node','lv2',{on:cat===c.id}]" @click="cat=c.id">
+                <span>{{ c.name }}</span><em>{{ countOf(c.id) }}</em>
+              </div>
+              <div v-for="k in c.children" :key="k.id" :class="['tree-node','lv3',{on:cat===k.id}]" @click="cat=k.id">
+                <span>{{ k.name }}</span><em>{{ countOf(k.id) }}</em>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+    </aside>
+
+    <main class="content">
+      <div v-if="platform!=='all'" class="platform-banner" :style="{borderColor:curPlatform.color}">
+        <div class="pb-title" :style="{color:curPlatform.color}">{{ curPlatform.name }} · {{ curPlatform.version }}</div>
+        <div class="pb-desc">{{ curPlatform.desc }}</div>
+        <div class="pb-notes"><span v-for="n in curPlatform.notes" :key="n">{{ n }}</span></div>
+        <div class="pb-tip">当前视图 {{ filtered.length }} 条：含 Java 文档通用写法 + 基岩/网易专用写法；带「写法核对」标签的指令请按目标平台调整语法。</div>
+      </div>
+
+      <div class="list-head">
+        <div><b>{{ filtered.length }}</b> 条结果 <span v-if="groupBy!=='none'" class="kw">{{ groups.length }} 组同类指令</span><span v-if="q" class="kw">关键词「{{ q }}」</span><span v-if="cat!=='all'" class="kw">分类「{{ catName }}」</span><span v-if="vfeat!=='all'" class="kw">特性「{{ featById[vfeat].name }}」</span></div>
+        <div class="sortby">{{ groupBy==='none' ? '按文档顺序' : '同类已聚在一起，可折叠' }} · 点击卡片查看详情</div>
+      </div>
+
+      <div v-if="groupBy!=='none'" class="group-index">
+        <span class="gi-label">快速跳到同类</span>
+        <button v-for="g in groups" :key="g.key" :class="['gi-chip',{on:pinnedGroup===g.key}]" @click="jumpGroup(g.key)">{{ g.key }}<em>{{ g.count }}</em></button>
+        <button v-if="pinnedGroup" class="gi-reset" @click="jumpGroup(pinnedGroup)">× 返回全部组</button>
+      </div>
+
+      <div v-if="!filtered.length" class="empty">
+        <div class="empty-cube">?</div>
+        <p>没有匹配的指令。换个关键词，或点左侧「重置」。</p>
+        <button class="btn" @click="resetAll">清空筛选</button>
+      </div>
+
+      <template v-if="groupBy==='none'">
+        <div class="cards">
+          <cmd-card v-for="c in pageItems" :key="c.id" :c="c" :pf="platformName" :ef="eraName" :sel="!!selected&&selected.id===c.id" @select="selected=$event" @copy="copy($event)"></cmd-card>
+        </div>
+        <div v-if="filtered.length>limit" class="loadmore">
+          <button class="btn" @click="limit+=60">加载更多（还有 {{ filtered.length-limit }} 条）</button>
+          <button class="btn ghost" @click="limit=filtered.length">全部展开</button>
+        </div>
+      </template>
+
+      <template v-else>
+        <div v-for="g in shownGroups" :key="g.key" class="cmd-group">
+          <div class="group-head" @click="toggleCollapse(g.key)">
+            <span class="g-chev">{{ collapsed[g.key] ? '▸' : '▾' }}</span>
+            <code class="g-key">{{ g.key }}</code>
+            <span class="g-count">{{ g.count }} 条</span>
+            <span class="g-sub">{{ g.sub }}</span>
+            <button v-if="groupBy==='family'" class="g-only" @click.stop="onlyGroup(g.key)">只看这组</button>
+          </div>
+          <div v-if="!collapsed[g.key]" class="cards">
+            <cmd-card v-for="c in g.items" :key="c.id" :c="c" :pf="platformName" :ef="eraName" :sel="!!selected&&selected.id===c.id" @select="selected=$event" @copy="copy($event)"></cmd-card>
+          </div>
+        </div>
+        <div v-if="groups.length>groupLimit && !pinnedGroup" class="loadmore">
+          <button class="btn" @click="groupLimit+=8">加载更多组（还有 {{ groups.length-groupLimit }} 组）</button>
+          <button class="btn ghost" @click="groupLimit=groups.length">展开全部组</button>
+        </div>
+      </template>
+    </main>
+
+    <aside class="detail">
+      <template v-if="selected">
+        <div class="det-head"><span>指令预览</span><button class="mini" @click="selected=null">关闭</button></div>
+        <div class="cb-preview" :class="{running:cbRunning}">
+          <div class="cb-title">Command Block <button class="cb-run" @click="runDemo">▶ 执行演示</button></div>
+          <div class="cb-body">
+            <div class="cb-left">
+              <div class="cb-label">Block Type:</div><div class="cb-field">Impulse ▾</div>
+              <div class="cb-label">Condition:</div><div class="cb-field">Unconditional ▾</div>
+              <div class="cb-label">Redstone:</div><div class="cb-field">Needs Redstone ▾</div>
+            </div>
+            <div class="cb-right">
+              <div class="cb-label">Command Input</div>
+              <div class="cb-input" :class="{typing:typingCmd}"><span class="slash">/</span>{{ typedCmd }}</div>
+              <div class="cb-hint">@s = self · @p = nearest player<br>@r = random player · @a = all players<br>@e = all entities</div>
+            </div>
+          </div>
+          <div class="cb-out" :class="{ok:cbOk}"><span>Previous Output</span> {{ cbOutput }}</div>
+        </div>
+        <div class="det-actions">
+          <button class="btn" @click="copy(selected.cmd)">复制指令</button>
+          <button class="btn ghost" @click="translateSelected" title="到「指令翻译」页逐词拆开看">✎ 翻译这条</button>
+          <button class="btn ghost" @click="toggleFav(selected.id)">{{ favorites.includes(selected.id) ? '取消收藏' : '收藏' }}</button>
+        </div>
+        <div class="det-block">
+          <h4>说明</h4><p>{{ selected.desc || '（原文无注释）' }}</p>
+        </div>
+        <div class="det-block effect-block">
+          <h4>使用效果</h4>
+          <div class="effect-body">
+            <span class="effect-icon">{{ effectIcon(selected.family) }}</span>
+            <p>{{ selected.effect || effectOf(selected.family, selected.cmd, selected.desc) }}</p>
+          </div>
+        </div>
+        <effect-sim :c="selected" :key="selected.id"></effect-sim>
+        <div class="det-block" v-if="featsFor(selected).length">
+          <h4>版本特有特性</h4>
+          <div class="df-list">
+            <div v-for="f in featsFor(selected)" :key="f.id" class="df-item" :style="{borderLeftColor:f.color||vfKindColor(f.kind)}">
+              <div class="df-head"><span class="df-ic">{{ f.icon }}</span><b>{{ f.name }}</b><span class="df-rel">{{ f.rel.short }}</span></div>
+              <p>{{ f.desc }}</p>
+              <code v-if="f.example" class="df-ex">{{ f.example }}</code>
+            </div>
+          </div>
+        </div>
+        <div class="det-block">
+          <h4>归档</h4>
+          <table class="kv">
+            <tr><td>来源</td><td>{{ selected.sourceName }}</td></tr>
+            <tr><td>分类</td><td>{{ selected.h2 }} / {{ selected.catName }}</td></tr>
+            <tr><td>命令族</td><td>{{ selected.family }}</td></tr>
+            <tr><td>适用平台</td><td>{{ (selected.platforms||['java']).map(platformName).join(' / ') }}</td></tr>
+            <tr><td>版本分组</td><td>{{ eraFullName(selected.era) }}</td></tr>
+            <tr><td>版本标签</td><td>{{ (selected.versions||[]).join('、') || '通用' }}</td></tr>
+            <tr v-if="selected.platforms && selected.platforms.length>1 && selected.source!=='cross'"><td>语法提示</td><td>命令族通用，但参数写法可能不同；到「平台与版本」查差异对照。</td></tr>
+            <tr><td>类型</td><td>{{ selected.type==='script' ? '组合脚本中的一行' : '表格指令' }}</td></tr>
+          </table>
+        </div>
+        <div class="det-block" v-if="selected.snippet">
+          <h4>所属脚本</h4>
+          <pre class="snippet-pre">{{ snippetBody(selected.snippet) }}</pre>
+          <button class="btn ghost" @click="copy(snippetBody(selected.snippet))">复制整段脚本</button>
+        </div>
+        <div class="det-block">
+          <h4>去社区搜这条指令</h4>
+          <div class="search-links">
+            <a v-for="s in S.communities.filter(x=>x.url.includes('{q}')).slice(0,6)" :key="s.id" :href="searchUrl(s, cmdKeyword(selected.cmd))" target="_blank" rel="noopener">{{ s.name }} ↗</a>
+          </div>
+        </div>
+        <div class="det-block">
+          <h4>使用效果预览</h4>
+          <img class="det-img" :src="effectImageFor(selected).file" :alt="effectImageFor(selected).title" />
+          <div class="img-cap">{{ effectImageFor(selected).title }}</div>
+        </div>
+      </template>
+      <div v-else class="det-empty">
+        <div class="ghost-cube">▣</div>
+        <p>点左边任意指令卡片<br>这里会显示命令方块预览与详情</p>
+        <div class="det-tip">快捷键：<b>/</b> 聚焦搜索</div>
+      </div>
+    </aside>
+  </section>
+
+
+  <!-- ============ 指令翻译 ============ -->
+  <section v-else-if="tab==='translate'" class="single tr-page">
+    <div class="page-title">
+      <h2>指令翻译 · Command Translator</h2>
+      <p>粘贴一条指令逐词拆成中文，或输入一句中文自动写成指令；下方是 {{ T.DICT_ENTRIES.length }} 条中英词汇对照表。全部离线运行，不联网。</p>
+    </div>
+
+    <div class="tr-card">
+      <div class="tr-bar">
+        <div class="tr-dir">
+          <button :class="['tr-dirbtn',{on:trDir==='zh'}]" @click="setTrDir('zh')">指令 → 中文</button>
+          <button :class="['tr-dirbtn',{on:trDir==='cmd'}]" @click="setTrDir('cmd')">中文 → 指令</button>
+        </div>
+        <button class="tr-swap" @click="swapTr" title="切换方向并清空">⇄ 切换方向</button>
+      </div>
+      <div class="tr-box">
+        <textarea v-model="trInput" @keydown.enter.ctrl.prevent="trGo" spellcheck="false"
+          :placeholder="trDir==='zh' ? '粘贴指令，例如 /give @p minecraft:diamond_sword[minecraft:enchantments={&quot;minecraft:sharpness&quot;:5}]' : '输入中文，例如 给最近的玩家 64 个钻石'"></textarea>
+        <div class="tr-btns">
+          <button class="btn" @click="trGo">翻 译</button>
+          <button class="btn ghost" @click="trInput=''">清空</button>
+          <span class="tr-tip">Ctrl + Enter 翻译 · 输入 / 开头会自动切到「指令 → 中文」</span>
+        </div>
+      </div>
+      <div class="tr-ex">
+        <span>示例</span>
+        <template v-if="trDir==='zh'">
+          <button v-for="e in trExZh" :key="e.label" @click="useTrExample(e)">{{ e.label }}</button>
+        </template>
+        <template v-else>
+          <button v-for="e in trExCmd" :key="e" @click="useTrExample(e)">{{ e }}</button>
+        </template>
+      </div>
+    </div>
+
+    <div v-if="trResult" class="tr-result">
+      <!-- 指令 → 中文：成功 -->
+      <template v-if="trDir==='zh' && trResult.ok">
+        <div class="tr-res-head">
+          <span class="tr-res-tag">中文翻译</span>
+          <span class="tr-res-sub">{{ trResult.cmdZh || '指令' }} · 共 {{ trResult.tokens.length }} 个词元</span>
+          <button class="mini" @click="copy(trResult.sentence)">复制中文</button>
+        </div>
+        <div class="tr-sentence" v-html="trResult.html"></div>
+        <div v-if="trResult.warnings && trResult.warnings.length" class="tr-warns">
+          <p v-for="(w,i) in trResult.warnings" :key="i">⚠ {{ w }}</p>
+        </div>
+        <div class="tr-sec-h">逐词拆解</div>
+        <div class="table-wrap">
+          <table class="tr-table">
+            <thead><tr><th>原文</th><th>类型</th><th>中文含义</th><th>说明</th></tr></thead>
+            <tbody>
+              <tr v-for="(t,i) in trResult.tokens" :key="i">
+                <td><code>{{ t.raw }}</code></td>
+                <td><span :class="['tr-kind','tr-b-'+t.kind]">{{ t.kindName }}</span></td>
+                <td>{{ t.zh }}</td>
+                <td class="tr-note">{{ t.note }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div v-if="trResult.family && trFamilyCount(trResult.family)" class="tr-related">
+          <span>对应指令库</span>
+          <button class="tr-relbtn" @click="openFamily(trResult.family)">看全部 {{ trFamilyCount(trResult.family) }} 条 {{ trResult.family }} →</button>
+          <button v-for="c in trCommandsOf(trResult.family)" :key="c.id" class="tr-relcmd" @click="openCmdFromTr(c)">{{ c.catName }} ↗</button>
+        </div>
+      </template>
+
+      <!-- 指令 → 中文：失败 -->
+      <template v-else-if="trDir==='zh' && !trResult.ok">
+        <div class="tr-fail">
+          <b>无法翻译</b><p>{{ trResult.error }}</p>
+          <button class="btn ghost" @click="setTrDir('cmd')">切到「中文 → 指令」试试</button>
+        </div>
+      </template>
+
+      <!-- 中文 → 指令：单词查词典 -->
+      <template v-else-if="trResult.ok && trResult.kind==='word'">
+        <div class="tr-res-head">
+          <span class="tr-res-tag">词条对照</span>
+          <span class="tr-res-sub">{{ trResult.word.catName }}</span>
+          <button class="mini" @click="copy(trResult.word.id)">复制 ID</button>
+        </div>
+        <div class="tr-word">
+          <b>{{ trResult.word.zh }}</b>
+          <span class="tr-word-arrow">→</span>
+          <code>{{ trResult.word.id }}</code>
+          <button class="mini" @click="copy('minecraft:' + trResult.word.id)">复制命名空间 ID</button>
+        </div>
+        <p v-for="(n,i) in trResult.notes" :key="i" class="tr-word-note">{{ n }}</p>
+        <div v-if="trResult.word.example" class="tr-excmd">
+          <span>常用写法</span>
+          <code>{{ trResult.word.example }}</code>
+          <button class="mini" @click="copy(trResult.word.example)">复制指令</button>
+        </div>
+      </template>
+
+      <!-- 中文 → 指令：生成成功 -->
+      <template v-else-if="trResult.ok">
+        <div class="tr-res-head">
+          <span class="tr-res-tag">生成指令</span>
+          <span class="tr-res-sub">匹配句式：{{ trResult.rule }}</span>
+        </div>
+        <div class="tr-cmd">
+          <code>{{ trResult.command }}</code>
+          <button class="btn" @click="copy(trResult.command)">复制指令</button>
+        </div>
+        <div class="tr-steps">
+          <span class="tr-sec-h">翻译步骤</span>
+          <ol><li v-for="(st,i) in trResult.steps" :key="i">{{ st }}</li></ol>
+        </div>
+        <div v-if="trResult.words && trResult.words.length" class="tr-words">
+          <span>识别词条</span>
+          <button v-for="w in trResult.words" :key="w.id" class="tr-wchip" @click="copy('minecraft:' + w.id)">{{ w.zh }} <em>{{ w.id }}</em></button>
+        </div>
+        <div v-if="trResult.notes && trResult.notes.length" class="tr-warns">
+          <p v-for="(n,i) in trResult.notes" :key="i">ℹ {{ n }}</p>
+        </div>
+        <div v-if="trResult.command" class="tr-related">
+          <span>验证一下</span>
+          <button class="tr-relbtn" @click="trDir='zh'; trInput=trResult.command; syncUrl()">↺ 把生成的指令拿回逐词翻译</button>
+        </div>
+      </template>
+
+      <!-- 中文 → 指令：失败 -->
+      <template v-else>
+        <div class="tr-fail">
+          <b>没能直接写成指令</b><p>{{ trResult.error }}</p>
+          <div v-if="trResult.notes && trResult.notes.length" class="tr-fail-notes">
+            <p v-for="(n,i) in trResult.notes" :key="i">{{ n }}</p>
+          </div>
+          <div v-if="trResult.words && trResult.words.length" class="tr-words">
+            <span>先认出了这些词</span>
+            <button v-for="w in trResult.words" :key="w.id" class="tr-wchip" @click="copy('minecraft:' + w.id)">{{ w.zh }} <em>{{ w.id }}</em></button>
+          </div>
+          <div v-if="trResult.suggestedFamilies && trResult.suggestedFamilies.length" class="tr-related">
+            <span>去指令库看相关命令族</span>
+            <button v-for="f in trResult.suggestedFamilies" :key="f" class="tr-relbtn" @click="openFamily(f)">{{ f }} · {{ trFamilyCount(f) }} 条 →</button>
+          </div>
+          <button class="btn ghost" @click="q=trInput; setTab('lib')">用这句话去搜指令库</button>
+        </div>
+      </template>
+    </div>
+
+    <div class="tr-dict">
+      <div class="tr-dict-head">
+        <h3 class="sec-h">中英词汇对照表 <em>{{ dictList.length }} / {{ T.DICT_ENTRIES.length }}</em></h3>
+        <input v-model="trDictQ" placeholder="搜中文或英文 ID，例如 钻石、zombie、sharpness、keep_inventory" />
+      </div>
+      <div class="seg tr-dict-cats">
+        <button v-for="c in T.CAT_OPTS" :key="c.id" :class="{on:trDictCat===c.id}" @click="trDictCat=c.id">{{ c.name }}</button>
+      </div>
+      <div v-if="dictList.length" class="tr-dict-grid">
+        <button v-for="e in dictShown" :key="e.cat + ':' + e.id" class="tr-ditem" :title="'点击复制 ' + (e.cat==='gamerule' ? e.id : 'minecraft:' + e.id)" @click="copy(e.cat==='gamerule' ? e.id : 'minecraft:' + e.id)">
+          <b>{{ e.zh }}</b>
+          <code>{{ e.id }}</code>
+          <span>{{ e.catName }}</span>
+        </button>
+      </div>
+      <div v-else class="tr-dict-empty">没有匹配「{{ trDictQ }}」的词条，试试中文名或英文 ID 的关键词。</div>
+      <div v-if="dictList.length > dictShown.length" class="loadmore">
+        <button class="btn" @click="trDictLimit += 120">加载更多词条（还有 {{ dictList.length - dictShown.length }} 条）</button>
+        <button class="btn ghost" @click="trDictLimit = dictList.length">全部展开</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 组合脚本 ============ -->
+  <section v-else-if="tab==='scripts'" class="single">
+    <div class="page-title"><h2>组合脚本 / 一键清单</h2><p>从文档中抽出的 {{ D.snippets.length }} 段可直接复制的命令方块脚本，# 开头为注释。</p></div>
+    <div class="snip-grid">
+      <div v-for="s in filteredSnippets" :key="s.id" class="snip-card">
+        <div class="snip-head"><b>{{ s.title }}</b><span>{{ sourceName(s.source) }}</span><button class="btn ghost" @click="copy(s.body)">复制整段</button></div>
+        <pre>{{ s.body }}</pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 平台与版本 ============ -->
+  <section v-else-if="tab==='platform'" class="single">
+    <div class="page-title"><h2>平台与版本</h2><p>Java 版 / 基岩版 / 网易版 的指令差异，以及影响语法的版本分水岭。想看「每版独有特性」请到 <button class="inline-link" @click="setTab('features')">✧ 版本特性页 →</button></p></div>
+    <div class="plat-grid">
+      <div v-for="p in S.platforms" :key="p.id" class="plat-card" :style="{borderTopColor:p.color}">
+        <img :src="p.img" :alt="p.name" />
+        <div class="pc-body">
+          <div class="pc-head"><b :style="{color:p.color}">{{ p.name }}</b><span>{{ p.short }}</span></div>
+          <div class="pc-sub">{{ p.sub }}</div>
+          <div class="pc-ver">当前版本基准：{{ p.version }}</div>
+          <p>{{ p.desc }}</p>
+          <ul><li v-for="n in p.notes" :key="n">{{ n }}</li></ul>
+        </div>
+      </div>
+    </div>
+    <h3 class="sec-h">语法差异对照</h3>
+    <div class="table-wrap"><table class="diff">
+      <thead><tr><th>项目</th><th>Java 版</th><th>基岩版</th><th>网易版 / 中国版</th></tr></thead>
+      <tbody><tr v-for="r in S.diffTable" :key="r.item"><td>{{ r.item }}</td><td>{{ r.java }}</td><td>{{ r.bedrock }}</td><td>{{ r.netease }}</td></tr></tbody>
+    </table></div>
+    <h3 class="sec-h">版本时间线（语法分水岭）</h3>
+    <div class="timeline">
+      <div v-for="v in S.versions" :key="v.id" class="tl-item">
+        <div class="tl-dot"></div><div class="tl-id">{{ v.id }}</div><div class="tl-name">{{ v.name }}</div>
+        <div class="tl-tag">{{ v.tag }}</div><p>{{ v.desc }}</p>
+      </div>
+    </div>
+
+    <h3 class="sec-h">按版本分库 · 点卡片直达指令库</h3>
+    <div class="era-grid">
+      <button v-for="e in P.eras" :key="e.id" class="era-card" @click="openEra(e.id)">
+        <div class="era-top"><b>{{ e.short }}</b><em>{{ eraCount(e.id) }} 条</em></div>
+        <div class="era-name">{{ e.name }}</div>
+        <p v-if="eraCount(e.id)">{{ e.desc }}</p>
+        <p v-else>现有文档中该版本没有独立指令条目，差异见上方版本时间线。</p>
+        <span>{{ eraCount(e.id) ? '查看这一版 →' : '暂无独立条目' }}</span>
+      </button>
+    </div>
+
+    <h3 class="sec-h">命令族 × 平台支持矩阵</h3>
+    <div class="table-wrap"><table class="diff matrix">
+      <thead><tr><th>命令族</th><th>Java</th><th>基岩</th><th>网易</th><th>差异说明</th><th></th></tr></thead>
+      <tbody>
+        <tr v-for="r in P.matrix" :key="r.family">
+          <td><code>{{ r.family }}</code></td>
+          <td><span class="mx" :class="r.java==='可用'?'ok':(r.java==='不支持'?'no':'part')">{{ r.java }}</span></td>
+          <td><span class="mx" :class="r.bedrock==='可用'?'ok':(r.bedrock==='不支持'?'no':'part')">{{ r.bedrock }}</span></td>
+          <td><span class="mx" :class="r.netease==='可用'?'ok':(r.netease==='不支持'?'no':'part')">{{ r.netease }}</span></td>
+          <td>{{ r.note }}</td>
+          <td><button class="mini" @click="openFamily(r.family)">查看</button></td>
+        </tr>
+      </tbody>
+    </table></div>
+
+    <h3 class="sec-h">平台专用写法速览</h3>
+    <div class="seg plat-switch">
+      <button v-for="p in platformOpts" :key="p.id" :class="{on:platform===p.id}" @click="platform=p.id; syncUrl()">{{ p.name }}</button>
+    </div>
+    <div class="pc-list">
+      <div v-for="c in platformCmdList" :key="c.id" class="pc-item">
+        <code>{{ c.cmd }}</code><span>{{ c.desc }}</span><button class="mini" @click="copy(c.cmd)">复制</button>
+      </div>
+    </div>
+    <p class="pc-more">共 {{ P.commands.length }} 条跨平台整理指令，切换上方平台或在「指令库」里按平台筛选查看全部。</p>
+  </section>
+
+  <!-- ============ 版本特性 ============ -->
+  <section v-else-if="tab==='features'" class="single">
+    <div class="page-title"><h2>版本特有特性 ✧</h2><p>按版本看「这一版到底带来了哪些独有的命令、语法和机制」——共 {{ ALL_FEATURES.length }} 项。与「平台与版本」的归档不同，这里只收录各版本<span>引入或改变</span>的东西。</p></div>
+
+    <div class="vf-legend">
+      <span v-for="k in V.kinds" :key="k.id" class="vf-legend-item"><i :style="{background:k.color}">{{ k.icon }}</i><b>{{ k.name }}</b><em>{{ k.desc }}</em></span>
+    </div>
+
+    <div class="vf-filters">
+      <div class="vf-frow"><label>特性类型</label>
+        <div class="seg">
+          <button :class="{on:vfKind==='all'}" @click="vfKind='all'">全部</button>
+          <button v-for="k in V.kinds" :key="k.id" :class="{on:vfKind===k.id}" @click="vfKind=k.id">{{ k.icon }} {{ k.name }}</button>
+        </div>
+      </div>
+      <div class="vf-frow"><label>游戏平台</label>
+        <div class="seg">
+          <button :class="{on:vfPlatform==='all'}" @click="vfPlatform='all'">全部</button>
+          <button v-for="p in platformOpts" :key="p.id" :class="{on:vfPlatform===p.id}" @click="vfPlatform=p.id">{{ p.name }}</button>
+        </div>
+      </div>
+      <div class="vf-frow"><label>版本</label>
+        <div class="vf-relseg">
+          <button :class="{on:vfRelease==='all'}" @click="vfRelease='all'">全部版本</button>
+          <button v-for="r in V.releases" :key="r.id" :class="{on:vfRelease===r.id}" @click="vfRelease=r.id">{{ r.short }}<em>{{ r.name }}</em></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="vf-count">筛出 <b>{{ vfShownFeatures.length }}</b> 项特性 · 覆盖 <b>{{ V.releases.length }}</b> 个版本层</div>
+
+    <template v-for="r in vfShownReleases" :key="r.id">
+      <div v-if="vfShownFeatures.some(f=>f.rel.id===r.id)" class="vf-release">
+        <div class="vf-rel-head">
+          <div class="vf-rel-badge">{{ r.short }}</div>
+          <div class="vf-rel-main"><h3>{{ r.name }} <span v-if="r.tag" class="vf-tag">{{ r.tag }}</span></h3><div class="vf-rel-meta">{{ r.full }} · {{ r.date }}</div><p>{{ r.summary }}</p></div>
+          <button class="mini" @click="vfRelease=r.id">只看这版</button>
+        </div>
+        <div class="vf-grid">
+          <article v-for="f in vfShownFeatures.filter(x=>x.rel.id===r.id)" :key="f.id" class="vf-card" :style="{'--kc':f.color||vfKindColor(f.kind)}">
+            <div class="vf-card-top">
+              <span class="vf-ic">{{ f.icon }}</span>
+              <div class="vf-card-title"><b>{{ f.name }}</b><span class="vf-kind">{{ vfKindName(f.kind) }}</span></div>
+              <span class="vf-impact" :class="'imp-'+f.impact">{{ V.impactLabel[f.impact] }}</span>
+            </div>
+            <div class="vf-plats"><span v-for="p in f.platforms" :key="p" class="tag" :class="'tag-'+p">{{ platformName(p) }}</span></div>
+            <p class="vf-desc">{{ f.desc }}</p>
+            <div v-if="f.example" class="vf-ex"><code>{{ f.example }}</code><button class="cp" @click="copy(f.example.replace(/^\//,''))">复制</button></div>
+            <div class="vf-card-foot">
+              <button v-for="fam in f.families.slice(0,3)" :key="fam" class="vf-fam" @click="openFamily(fam)">{{ fam }} ↗</button>
+              <button class="vf-view" @click="openFeature(f.id)">看 {{ vfFeatCount(f.id) }} 条相关指令 →</button>
+            </div>
+          </article>
+        </div>
+      </div>
+    </template>
+    <div v-if="!vfShownFeatures.length" class="empty"><div class="empty-cube">?</div><p>当前筛选下没有特性，换个组合试试。</p><button class="btn" @click="vfKind='all';vfPlatform='all';vfRelease='all'">清空筛选</button></div>
+  </section>
+
+  <!-- ============ 社区搜索 ============ -->
+  <section v-else-if="tab==='community'" class="single">
+    <div class="page-title"><h2>社区 & GitHub 搜索</h2><p>输入关键词，一键到各社区查真实写法。带 {q} 的站点会带上搜索词。</p></div>
+    <div class="comm-search">
+      <input v-model="q" placeholder="输入关键词，例如 /execute、trial_chambers、fire_damage" />
+      <button class="btn" @click="openMulti">一键打开前 3 站</button>
+    </div>
+    <div class="gh-live">
+      <div class="gh-head"><b>GitHub 实时仓库搜索</b><span>调用 GitHub 公开 API，无需登录（有速率限制）</span></div>
+      <div class="gh-bar">
+        <input v-model="q" placeholder="关键词，例如 minecraft datapack / mcfunction / stopwatch" @keyup.enter="ghSearch" />
+        <button class="btn" @click="ghSearch">{{ ghLoading ? '搜索中…' : '搜索仓库' }}</button>
+      </div>
+      <div v-if="ghError" class="gh-msg">{{ ghError }}</div>
+      <div v-if="ghResults.length" class="gh-results">
+        <a v-for="r in ghResults" :key="r.id" :href="r.html_url" target="_blank" rel="noopener" class="gh-item">
+          <div class="ghi-head"><b>{{ r.full_name }}</b><span>★ {{ r.stargazers_count }}</span></div>
+          <p>{{ r.description || '（无描述）' }}</p>
+          <div class="ghi-meta">{{ r.language || '—' }} · 更新 {{ (r.updated_at||'').slice(0,10) }} · fork {{ r.forks_count }}</div>
+        </a>
+      </div>
+    </div>
+    <div v-for="(items,g) in commGroups" :key="g" class="comm-group">
+      <h3 class="sec-h">{{ g }}</h3>
+      <div class="comm-grid">
+        <a v-for="s in items" :key="s.id" class="comm-card" :href="searchUrl(s,q||'minecraft commands')" target="_blank" rel="noopener">
+          <div class="cc-head"><b>{{ s.name }}</b><span>↗</span></div>
+          <p>{{ s.desc }}</p>
+          <code>{{ searchUrl(s,q||'minecraft commands') }}</code>
+        </a>
+      </div>
+    </div>
+    <h3 class="sec-h">GitHub 精选仓库</h3>
+    <div class="repo-grid">
+      <a v-for="r in S.repos" :key="r.name" class="repo-card" :href="r.url" target="_blank" rel="noopener">
+        <div><b>{{ r.name }}</b><span class="star">★ {{ r.star }}</span></div><p>{{ r.desc }}</p>
+      </a>
+    </div>
+  </section>
+
+  <!-- ============ 图集 ============ -->
+  <section v-else class="single">
+    <div class="page-title"><h2>预览图集</h2><p>命令方块界面、状态效果、粒子、填充建造、召唤生物、基岩/网易版中文界面等 {{ S.previewImages.length }} 张图，已下载到本地 assets。</p></div>
+    <div class="gallery">
+      <figure v-for="im in S.previewImages" :key="im.file">
+        <img :src="im.file" :alt="im.title" loading="lazy" />
+        <figcaption><b>{{ im.title }}</b><span>{{ im.tags.join(' · ') }}</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <footer>
+    <span>MC 指令库 · 数据由 <code>tools/parse.js</code> 从 {{ D.sources.length }} 份 Markdown 自动解析 · 生成于 {{ D.meta.generated }}</span>
+    <span>纯静态 Vue3 + 本地资源，双击 index.html 即可离线使用</span>
+  </footer>
+
+  <div v-if="copyHint" class="toast">{{ copyHint }}</div>
+</div>
+<script src="assets/vue.global.prod.js"></script>
+<script src="effects.js"></script>
+<script src="data.js"></script>
+<script src="site-data.js"></script>
+<script src="platform-data.js"></script>
+<script src="version-features.js"></script>
+<script src="translator.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
